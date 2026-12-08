@@ -73,10 +73,11 @@ jobs:
     # and start AutoLamella on a virtual display.
     name: Apptainer image (linux)
     runs-on: ubuntu-latest
-    env:
-      FIBSEM_OS_SIF: ${{ runner.temp }}/ci.sif
     steps:
       - uses: actions/checkout@v4
+      # The image path for apptainer/fibsem-os (the runner context is not
+      # available in a job-level env block).
+      - run: echo "FIBSEM_OS_SIF=$RUNNER_TEMP/ci.sif" >> "$GITHUB_ENV"
       - name: Install Apptainer
         run: |
           sudo add-apt-repository -y ppa:apptainer/ppa
