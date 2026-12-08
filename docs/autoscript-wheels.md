@@ -58,8 +58,12 @@ fibsemOS 0.5.x, and 4.9 from 0.6.
 ## Dependencies
 
 The wheels declare no dependencies, so they are installed with `--no-deps`.
-What they import at run time (numpy, Pillow and similar) comes in with
-fibsemOS. That is why `install.py` installs fibsemOS first and the wheels second.
+They do import some packages at run time: numpy, Pillow, OpenCV and colorama
+(checked for the 4.6 and 4.9 clients). fibsemOS brings the first three. On
+Windows colorama comes in through napari's dependencies, but on Linux it does
+not, and without it the client fails with `No module named 'colorama'`. So
+`install.py`, `install_autoscript_wheels.py` and the Apptainer build install
+colorama, numpy and Pillow first, then the wheels.
 
 ## Python 3.10+ and the collections shim
 

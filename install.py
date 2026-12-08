@@ -167,7 +167,7 @@ def main():
     cfg = settle_host(args, cfg)
     conda = c.require_conda()
 
-    c.header("install_fibsem-os_win11")
+    c.header("install-fibsemOS")
     c.info(f"conda/mamba : {conda}")
     c.info(f"env         : {args.env}")
     c.info(f"fibsemOS    : "

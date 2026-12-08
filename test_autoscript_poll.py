@@ -29,6 +29,7 @@ controls; select ETD (or similar) for the electron beam in xT and re-run.
 
 import argparse
 import re
+import socket
 import sys
 import traceback
 from datetime import datetime
@@ -91,6 +92,17 @@ def run(host, port):
     print(f"  Target : {host}:{port}")
 
     section("Connection")
+    # The client's own connect can wait minutes on an address that does not
+    # answer; a plain TCP check fails in seconds.
+    try:
+        socket.create_connection((host, port), timeout=5).close()
+    except OSError as e:
+        line("FAIL", c.RED, "connect", f"TCP {host}:{port} not reachable ({e})")
+        results["fail"] += 1
+        c.info("Is the MPC on, AutoScript's server running, and the port open "
+               "in its firewall? Is --host right?")
+        summary()
+        return
     m = SdbMicroscopeClient()
     try:
         m.connect(host=host, port=port)

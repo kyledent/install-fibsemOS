@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Run fibsemOS from the Apptainer image, with the state folder, display and
+# GPU set up. Can be linked into ~/bin.
+#
+#   fibsem-os                      AutoLamella
+#   fibsem-os fibsem               the fibsemOS UI
+#   fibsem-os verify [--check-network]
+#   fibsem-os poll [--host IP]     read-only AutoScript poll
+#   fibsem-os compat               does the AutoScript client need the shim?
+#   fibsem-os launch --list        every fibsemOS command in the image
+#   fibsem-os shell                a shell inside the image
+#   fibsem-os exec CMD [ARGS...]   any command inside the image
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+SIF=${FIBSEM_OS_SIF:-$HERE/fibsem-os.sif}
+STATE=${FIBSEM_OS_STATE:-$HOME/.fibsem}
+APPTAINER=${APPTAINER:-$(command -v apptainer || command -v singularity || true)}
+
+usage() {
+    sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    cat <<'EOF'
+
+Environment:
+  FIBSEM_OS_SIF            image to run (default: fibsem-os.sif beside this script)
+  FIBSEM_OS_STATE          host folder for fibsemOS config, logs and experiments
+                           (default: ~/.fibsem)
+  FIBSEM_OS_GPU            auto (default: --nv if nvidia-smi exists), nvidia or off
+  FIBSEM_OS_APPTAINER_ARGS extra options for apptainer, e.g. "--bind /data"
+EOF
+}
+
+die() { printf 'fibsem-os: %s\n' "$*" >&2; exit 1; }
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+
+[ -n "$APPTAINER" ] || die "Apptainer is not installed."
+[ -f "$SIF" ] || die "No image at $SIF. Build one with: bash $HERE/build.sh --help"
+mkdir -p "$STATE"
+
+# fibsemOS writes its config, logs and experiments to /fibsem-state.
+opts=(--bind "$STATE:/fibsem-state" --env FIBSEM_HOME=/fibsem-state)
+
+# The session's runtime folder (/run/user/<uid>) holds the D-Bus session bus
+# and often the X authority file (GNOME); Apptainer does not share it by default.
+runtime=${XDG_RUNTIME_DIR:-}
+if [ -n "$runtime" ] && [ -d "$runtime" ]; then
+    opts+=(--bind "$runtime")
+else
+    runtime=""
+fi
+# An X authority file anywhere else that is not shared either.
+if [ -n "${XAUTHORITY:-}" ] && [ -f "$XAUTHORITY" ]; then
+    case $XAUTHORITY in
+        "$HOME"/*|/tmp/*) ;;
+        "$runtime"/*) [ -n "$runtime" ] || opts+=(--bind "$XAUTHORITY") ;;
+        *) opts+=(--bind "$XAUTHORITY") ;;
+    esac
+fi
+
+case ${FIBSEM_OS_GPU:-auto} in
+    nvidia) opts+=(--nv) ;;
+    off) ;;
+    *) command -v nvidia-smi >/dev/null 2>&1 && opts+=(--nv) ;;
+esac
+
+if [ -n "${FIBSEM_OS_APPTAINER_ARGS:-}" ]; then
+    read -r -a extra <<<"$FIBSEM_OS_APPTAINER_ARGS"
+    opts+=("${extra[@]}")
+fi
+
+case "${1:-}" in
+    shell) shift; exec "$APPTAINER" shell "${opts[@]}" "$SIF" "$@" ;;
+    exec)  shift; exec "$APPTAINER" exec "${opts[@]}" "$SIF" "$@" ;;
+    *)     exec "$APPTAINER" run "${opts[@]}" "$SIF" "$@" ;;
+esac

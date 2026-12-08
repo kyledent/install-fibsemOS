@@ -17,6 +17,10 @@ SHIM_FILE = REPO_DIR / "shim" / "sitecustomize.py"
 if os.name == "nt":
     os.system("")  # switches the Windows console into ANSI escape mode
 
+# Line by line even into a pipe or log, so our lines stay in order with the
+# output of the commands we run.
+sys.stdout.reconfigure(line_buffering=True)
+
 _COLOUR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 
 
@@ -253,6 +257,10 @@ OPTIONAL_WHEELS = (
     "autoscript_toolkit",
     "autoscript_sdb_microscope_client_tests",
 )
+# What the client imports but its wheels do not declare (checked for 4.6 and
+# 4.9). fibsemOS also brings numpy, Pillow and OpenCV; colorama only arrives
+# on Windows, through napari's dependencies, so name it here.
+WHEEL_RUNTIME_DEPS = ("colorama", "numpy", "Pillow")
 
 
 def resolve_share(config, host=None):
@@ -317,8 +325,12 @@ def install_wheels(conda, env, src, include_optional=True, dry_run=False):
         info(f"{'[dry-run] ' if dry_run else ''}{wheel.name}")
     if dry_run:
         return True
-    # --no-deps: the wheels declare none; their imports (numpy, Pillow, ...)
-    # arrive with fibsemOS. --force-reinstall so a version change always lands.
+    # The wheels declare no dependencies, so install what they import first.
+    r = conda_run(conda, env, ["python", "-m", "pip", "install", *WHEEL_RUNTIME_DEPS],
+                  check=False)
+    if r.returncode:
+        return False
+    # --force-reinstall so a version change always lands.
     r = conda_run(conda, env, ["python", "-m", "pip", "install", "--no-deps",
                                "--force-reinstall"] + [str(w) for w in wheels], check=False)
     return r.returncode == 0

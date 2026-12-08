@@ -81,6 +81,19 @@ def test_install_wheels_unreachable_folder(tmp_path, capsys):
     assert "not reachable" in capsys.readouterr().out
 
 
+def test_install_wheels_installs_undeclared_imports_first(tmp_path, monkeypatch):
+    # The client imports colorama, but its wheel declares no dependencies.
+    _touch(tmp_path, *(f"{p}-1.0.0-py3-none-any.whl" for p in c.REQUIRED_WHEELS))
+    calls = []
+    monkeypatch.setattr(c, "conda_run", lambda conda, env, args, **kw:
+                        calls.append(args) or SimpleNamespace(returncode=0))
+    assert c.install_wheels("conda", "env", tmp_path) is True
+    deps, wheels = calls
+    assert "colorama" in deps and "--no-deps" not in deps
+    assert "--no-deps" in wheels
+    assert sum(w.endswith(".whl") for w in wheels) == len(c.REQUIRED_WHEELS)
+
+
 # ---- conda discovery -----------------------------------------------------------
 def test_windows_prefers_exe_over_bat(monkeypatch):
     found = {"conda.exe": r"C:\mf\Scripts\conda.exe", "conda": r"C:\mf\condabin\conda.bat"}

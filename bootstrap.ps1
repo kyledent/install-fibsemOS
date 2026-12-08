@@ -106,7 +106,7 @@ function Install-Miniforge([string]$Dir) {
 function Install-MiniforgeFromGitHub([string]$Dir) {
     Say "Looking up the latest Miniforge release..."
     $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/conda-forge/miniforge/releases/latest' `
-                                 -Headers @{ 'User-Agent' = 'install_fibsem-os_win11' }
+                                 -Headers @{ 'User-Agent' = 'install-fibsemOS' }
     # x86_64 also on ARM64 Windows (it runs emulated): fibsemOS's Qt and OpenCV
     # wheels are x86_64-only on Windows. The versioned file is the one that
     # comes with a .sha256.
