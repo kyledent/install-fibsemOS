@@ -27,6 +27,9 @@ Environment:
                            (default: ~/.fibsem)
   FIBSEM_OS_GPU            auto (default: --nv if nvidia-smi exists), nvidia or off
   FIBSEM_OS_APPTAINER_ARGS extra options for apptainer, e.g. "--bind /data"
+  FIBSEM_OS_WORK_DIR       Apptainer's temporary space (default: /scratch/$USER
+                           if it exists); used only if Apptainer has to unpack
+                           the image
 EOF
 }
 
@@ -37,6 +40,19 @@ case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 [ -n "$APPTAINER" ] || die "Apptainer is not installed."
 [ -f "$SIF" ] || die "No image at $SIF. Build one with: bash $HERE/build.sh --help"
 mkdir -p "$STATE"
+
+# Where Apptainer cannot mount the image (no setuid, no squashfuse) it unpacks
+# it to APPTAINER_TMPDIR; keep that off a small /tmp.
+if [ -z "${APPTAINER_TMPDIR:-}" ]; then
+    work=${FIBSEM_OS_WORK_DIR:-}
+    user=${USER:-$(id -un)}
+    if [ -z "$work" ] && [ -d "/scratch/$user" ] && [ -w "/scratch/$user" ]; then
+        work=/scratch/$user
+    fi
+    if [ -n "$work" ] && mkdir -p "$work/fibsem-os/tmp" 2>/dev/null; then
+        export APPTAINER_TMPDIR="$work/fibsem-os/tmp"
+    fi
+fi
 
 # fibsemOS writes its config, logs and experiments to /fibsem-state.
 opts=(--bind "$STATE:/fibsem-state" --env FIBSEM_HOME=/fibsem-state)

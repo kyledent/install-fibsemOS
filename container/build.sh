@@ -47,9 +47,14 @@ Image:
                           docker: also save the image to this .tar (docker load -i)
   -t, --tag NAME          docker: image name (default: fibsem-os:latest)
   --force                 apptainer: overwrite an existing .sif
+  --work-dir DIR          build space: temporary files, Apptainer's build
+                          folder and download cache go under DIR/fibsem-os
+                          (default: $FIBSEM_OS_WORK_DIR, else /scratch/$USER
+                          if it exists, else /tmp and ~/.apptainer)
 
-Environment: APPTAINER / DOCKER (the command to use), APPTAINER_TMPDIR and
-APPTAINER_CACHEDIR (several GB free needed for an Apptainer build).
+Environment: APPTAINER / DOCKER (the command to use), FIBSEM_OS_WORK_DIR (as
+--work-dir). APPTAINER_TMPDIR, APPTAINER_CACHEDIR and PROOT_TMP_DIR, if set,
+win over the work folder. An Apptainer build needs about 5 GB free.
 EOF
 }
 
@@ -75,6 +80,7 @@ WHEELS="" SKIP_AUTOSCRIPT=false OPTIONAL=true
 FROM_MPC=false FROM_MPC_HOST="" MPC_USER_ARG="" SMB_AUTH=""
 VERSION="" EXTRAS="" FROM_SOURCE="" FROM_SOURCE_SET=false CONSTRAINTS=""
 PYVER="" MPC_HOST="" ENGINE=apptainer OUTPUT="" TAG="fibsem-os:latest" FORCE=false
+WORK_DIR=${FIBSEM_OS_WORK_DIR:-}
 
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value (see --help)."; }
 
@@ -100,6 +106,7 @@ while [ $# -gt 0 ]; do
         -o|--output)          need "$@"; OUTPUT=$2; shift 2 ;;
         -t|--tag)             need "$@"; TAG=$2; shift 2 ;;
         --force)              FORCE=true; shift ;;
+        --work-dir)           need "$@"; WORK_DIR=$2; shift 2 ;;
         -h|--help)            usage; exit 0 ;;
         *)                    die "Unknown option: $1 (see --help)." ;;
     esac
@@ -165,6 +172,23 @@ if [ -n "$OUTPUT" ]; then
     fi
 fi
 
+# --- build space ------------------------------------------------------------------
+# Many sites keep big temporary files on a local scratch disk, not /tmp or
+# home. Everything large goes under one folder there.
+user=${USER:-$(id -un)}
+if [ -z "$WORK_DIR" ] && [ -d "/scratch/$user" ] && [ -w "/scratch/$user" ]; then
+    WORK_DIR=/scratch/$user
+fi
+if [ -n "$WORK_DIR" ]; then
+    [ -d "$WORK_DIR" ] || die "No such folder: $WORK_DIR"
+    WORK=$(cd "$WORK_DIR" && pwd)/fibsem-os
+    mkdir -p "$WORK/tmp" "$WORK/cache" || die "Cannot write to $WORK"
+    export TMPDIR="$WORK/tmp"
+    export APPTAINER_TMPDIR=${APPTAINER_TMPDIR:-$WORK/tmp}
+    export APPTAINER_CACHEDIR=${APPTAINER_CACHEDIR:-$WORK/cache}
+    say "Build space: $WORK ($(df -h "$WORK" | awk 'NR==2 {print $4}') free)"
+fi
+
 # --- stage what the recipes copy in ---------------------------------------------
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/fibsem-os-build.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
@@ -205,8 +229,43 @@ cat > "$PAYLOAD/build.json" <<EOF
 EOF
 
 # --- build ----------------------------------------------------------------------
+can_exec_in() {
+    # Can programs run from this folder? (False on noexec mounts.)
+    local dir=$1 probe
+    mkdir -p "$dir" 2>/dev/null || return 1
+    probe=$(mktemp "$dir/.exec-probe.XXXXXX" 2>/dev/null) || return 1
+    printf '#!/bin/sh\nexit 0\n' > "$probe"
+    chmod +x "$probe"
+    "$probe" 2>/dev/null
+    local ok=$?
+    rm -f "$probe"
+    return $ok
+}
+
 if [ "$ENGINE" = apptainer ]; then
     cp "$HERE/fibsem-os.def" "$STAGE/fibsem-os.def"
+    # Without fakeroot or a subuid entry, Apptainer builds through proot,
+    # which runs a helper from PROOT_TMP_DIR, else /tmp (whatever TMPDIR
+    # says). Where /tmp is mounted noexec the build fails at the very end,
+    # so use the work folder, or another folder that allows it.
+    if [ -z "${PROOT_TMP_DIR:-}" ]; then
+        candidates=()
+        [ -n "${WORK:-}" ] && candidates+=("$WORK/proot")
+        if ! can_exec_in /tmp; then
+            [ -n "${APPTAINER_TMPDIR:-}" ] && candidates+=("$APPTAINER_TMPDIR")
+            [ -n "${XDG_RUNTIME_DIR:-}" ] && candidates+=("$XDG_RUNTIME_DIR/fibsem-os-proot")
+            candidates+=("$HOME/.cache/fibsem-os-proot")
+        fi
+        for dir in ${candidates[@]+"${candidates[@]}"}; do
+            if can_exec_in "$dir"; then
+                export PROOT_TMP_DIR=$dir
+                break
+            fi
+        done
+        if [ -z "${PROOT_TMP_DIR:-}" ] && ! can_exec_in /tmp; then
+            warn "/tmp does not allow running programs. If the build fails at 'Creating SIF file', set PROOT_TMP_DIR to a folder that does."
+        fi
+    fi
     say "Apptainer, Python $PYVER, writing $OUTPUT"
     FORCE_FLAG=()
     $FORCE && FORCE_FLAG=(--force)

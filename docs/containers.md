@@ -139,8 +139,19 @@ instead.
 | `-o FILE` | Apptainer: the `.sif` to write. Docker: also save the image to this `.tar` |
 | `-t NAME` | Docker: the image name (default `fibsem-os:latest`) |
 | `--force` | Apptainer: overwrite an existing `.sif` |
+| `--work-dir DIR` | where the build's big temporary files go (see below) |
 
 Defaults come from `config.json`, as for the Windows scripts.
+
+**Build space.** A build needs about 5 GB of temporary space, and Apptainer
+keeps a download cache (a few hundred MB) for the next build. If
+`/scratch/$USER` exists, build.sh puts both under `/scratch/$USER/fibsem-os`
+(`tmp/`, `cache/`); otherwise they go to `/tmp` and `~/.apptainer`. To use
+another folder, give `--work-dir DIR` or set `FIBSEM_OS_WORK_DIR` (for
+example in `~/.bashrc`). `APPTAINER_TMPDIR` and `APPTAINER_CACHEDIR`, if you
+set them, still win. The finished `.sif` goes where `-o` says (by default
+`container/fibsem-os.sif`). The launcher uses the same folder if Apptainer
+ever has to unpack the image to run it.
 
 Most Apptainer installs can build as an ordinary user. In WSL2 such a build
 fails with `failed to mount binfmt_misc filesystem`; build as root there
@@ -283,6 +294,13 @@ account that is not an administrator on the MPC, no `C$` share, or SMB
 asking for a read-only share of just the wheel folder; set it as
 `wheel_share_template` in `config.json` and build.sh uses it. Otherwise copy
 the folder by USB stick and use `--wheels`.
+
+**Build fails at `Creating SIF file` with `proot error: ... no execution
+permission`.** Without `fakeroot` or an `/etc/subuid` entry, Apptainer builds
+through proot, which runs a helper from `/tmp`; some workstations mount
+`/tmp` `noexec`. build.sh uses the work folder (above) or another folder
+that allows it; to choose one yourself, `export PROOT_TMP_DIR=DIR` (create
+it first) and build again with `--force`.
 
 **Apptainer build fails with `fakeroot`, `user namespace` or `binfmt_misc`
 errors.** Your Apptainer install does not allow unprivileged builds. Ask IT to
