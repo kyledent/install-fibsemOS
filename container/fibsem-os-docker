@@ -55,7 +55,8 @@ wsl_gpu() {
            -e LD_LIBRARY_PATH=/usr/lib/wsl/lib)
 }
 
-if "$DOCKER" info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q 'Docker Desktop' &&
+docker_os=$("$DOCKER" info --format '{{.OperatingSystem}}' 2>/dev/null || true)
+if [[ $docker_os == *"Docker Desktop"* ]] &&
    grep -qi microsoft /proc/version 2>/dev/null; then
     # Docker Desktop on Windows: the daemon runs in Docker Desktop's own VM,
     # which sees WSLg (Windows' X/Wayland server) at /run/desktop/mnt/host/wslg.

@@ -110,7 +110,10 @@ case $ENGINE in
     apptainer)
         APPTAINER=${APPTAINER:-$(command -v apptainer || command -v singularity || true)}
         [ -n "$APPTAINER" ] || die "Apptainer is not installed (https://apptainer.org/docs/admin/main/installation.html), or use --engine docker."
-        "$APPTAINER" build --help 2>&1 | grep -q -- '--build-arg' ||
+        # Not "| grep -q": grep stops reading at the first match, apptainer
+        # then fails writing to the closed pipe, and pipefail fails the test.
+        build_help=$("$APPTAINER" build --help 2>&1 || true)
+        [[ $build_help == *--build-arg* ]] ||
             die "$("$APPTAINER" --version) is too old: build.sh needs Apptainer 1.2+ or SingularityCE 4+."
         OUTPUT=${OUTPUT:-$HERE/fibsem-os.sif} ;;
     docker)
