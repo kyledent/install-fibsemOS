@@ -20,8 +20,17 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install pytest
-      - run: python -m py_compile _common.py install.py verify.py launch.py install_autoscript_wheels.py check_autoscript_compat.py test_autoscript_poll.py shim/sitecustomize.py apptainer/image_setup.py apptainer/fibsem_os_state.py
+      - run: python -m py_compile _common.py install.py verify.py launch.py install_autoscript_wheels.py check_autoscript_compat.py test_autoscript_poll.py shim/sitecustomize.py container/image_setup.py container/fibsem_os_state.py
       - run: python -m pytest tests -v
+      - name: PowerShell scripts parse
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($f in 'bootstrap.ps1', 'container/fibsem-os-docker.ps1') {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | Format-List; throw "$f does not parse" }
+          }
 
   install-smoke:
     # A real install.py run on Windows with Miniforge (mamba 2.x): exercises the
@@ -68,14 +77,59 @@ jobs:
         shell: cmd
         run: '"%RUNNER_TEMP%\mf\python.exe" "%RUNNER_TEMP%\unzipped\install-fibsemOS-main\verify.py" --skip-autoscript --env ci-boot'
 
+  smb-wheels:
+    # container/fetch-wheels.sh (build.sh --wheels-from-mpc) against a Samba
+    # share laid out like the MPC's C$, holding empty stand-in wheel files.
+    name: Wheels over SMB (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Samba share standing in for the MPC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y samba smbclient
+          dir="/srv/mpc/Program Files/Thermo Scientific AutoScript/PythonPackages"
+          sudo mkdir -p "$dir"
+          for w in autoscript_sdb_microscope_client-9.9.0 autoscript_core-9.9.0 \
+                   thermoscientific_logging-9.9.0 autoscript_toolkit-9.9.0; do
+            sudo touch "$dir/$w-py3-none-any.whl"
+          done
+          printf '[C$]\n  path = /srv/mpc\n  valid users = mpcadmin\n  read only = yes\n' |
+            sudo tee -a /etc/samba/smb.conf
+          sudo useradd -M mpcadmin
+          printf 'Ci-Pass-1\nCi-Pass-1\n' | sudo smbpasswd -s -a mpcadmin
+          sudo systemctl restart smbd
+          printf 'username = mpcadmin\npassword = Ci-Pass-1\n' > "$RUNNER_TEMP/mpc.auth"
+          printf 'username = mpcadmin\npassword = wrong\n' > "$RUNNER_TEMP/bad.auth"
+          chmod 600 "$RUNNER_TEMP"/*.auth
+      - name: List, copy, and copy only the required wheels
+        run: |
+          f=container/fetch-wheels.sh
+          bash "$f" --host 127.0.0.1 --auth-file "$RUNNER_TEMP/mpc.auth" --list
+          bash "$f" --host 127.0.0.1 --auth-file "$RUNNER_TEMP/mpc.auth" "$RUNNER_TEMP/all wheels"
+          test "$(ls "$RUNNER_TEMP/all wheels" | wc -l)" -eq 4
+          bash "$f" --host 127.0.0.1 --auth-file "$RUNNER_TEMP/mpc.auth" --no-optional-wheels "$RUNNER_TEMP/required"
+          test "$(ls "$RUNNER_TEMP/required" | wc -l)" -eq 3
+          test ! -e "$RUNNER_TEMP"/required/autoscript_toolkit-*
+      - name: Failures are explained
+        run: |
+          f=container/fetch-wheels.sh
+          ! out=$(bash "$f" --host 127.0.0.1 --auth-file "$RUNNER_TEMP/bad.auth" "$RUNNER_TEMP/x" 2>&1)
+          echo "$out"; grep -q 'Wrong user name or password' <<<"$out"
+          ! out=$(bash "$f" --host 127.0.0.1 --auth-file "$RUNNER_TEMP/mpc.auth" --share 'C$/Nope' "$RUNNER_TEMP/x" 2>&1)
+          echo "$out"; grep -q 'No folder Nope' <<<"$out"
+          ! out=$(bash "$f" --host 192.0.2.1 "$RUNNER_TEMP/x" 2>&1)
+          echo "$out"; grep -q 'Cannot reach 192.0.2.1' <<<"$out"
+
   apptainer-image:
-    # The Linux workstation route: build the image (no AutoScript), check it,
-    # and start AutoLamella on a virtual display.
+    # The Linux workstation route: build the Apptainer image (no AutoScript),
+    # check it, and start AutoLamella on a virtual display, connected to the
+    # simulator.
     name: Apptainer image (linux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The image path for apptainer/fibsem-os (the runner context is not
+      # The image path for container/fibsem-os (the runner context is not
       # available in a job-level env block).
       - run: echo "FIBSEM_OS_SIF=$RUNNER_TEMP/ci.sif" >> "$GITHUB_ENV"
       - name: Install Apptainer
@@ -86,15 +140,39 @@ jobs:
           # Ubuntu 24.04 limits unprivileged user namespaces, which builds use.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           apptainer --version
-      - run: bash -n apptainer/build.sh && bash -n apptainer/fibsem-os
-      - run: bash apptainer/build.sh --skip-autoscript --mpc-host 192.0.2.10 -o "$FIBSEM_OS_SIF"
-      - run: apptainer/fibsem-os verify --skip-autoscript
-      - run: apptainer/fibsem-os launch --list
-      - name: AutoLamella starts and keeps running
+      - run: bash -n container/build.sh && bash -n container/fibsem-os && bash -n container/fetch-wheels.sh && sh -n container/setup.sh
+      - run: bash container/build.sh --skip-autoscript --mpc-host 192.0.2.10 -o "$FIBSEM_OS_SIF"
+      # No --skip-autoscript: verify must see from the image that it has no client.
+      - run: container/fibsem-os verify
+      - run: container/fibsem-os launch --list
+      - name: AutoLamella starts, connected to the simulator
         run: |
           set +e
-          xvfb-run -a timeout 90 apptainer/fibsem-os > ui.log 2>&1
+          xvfb-run -a timeout 90 container/fibsem-os --quickstart > ui.log 2>&1
           code=$?
           cat ui.log
           # 124: still running when timeout stopped it, i.e. the window was up.
-          [ "$code" -eq 124 ] && ! grep -q Traceback ui.log
+          [ "$code" -eq 124 ] && ! grep -q Traceback ui.log &&
+            grep -rq "connected to DemoMicroscope" ui.log ~/.fibsem
+
+  docker-image:
+    # The same recipe built as a Docker image, run through its launcher.
+    name: Docker image (linux)
+    runs-on: ubuntu-latest
+    env:
+      FIBSEM_OS_IMAGE: fibsem-os:ci
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y xvfb
+      - run: bash -n container/fibsem-os-docker
+      - run: bash container/build.sh --engine docker --skip-autoscript --mpc-host 192.0.2.10 -t "$FIBSEM_OS_IMAGE"
+      - run: container/fibsem-os-docker verify
+      - run: container/fibsem-os-docker launch --list
+      - name: AutoLamella starts, connected to the simulator
+        run: |
+          set +e
+          xvfb-run -a timeout 90 container/fibsem-os-docker --quickstart > ui.log 2>&1
+          code=$?
+          cat ui.log
+          [ "$code" -eq 124 ] && ! grep -q Traceback ui.log &&
+            grep -rq "connected to DemoMicroscope" ui.log ~/.fibsem

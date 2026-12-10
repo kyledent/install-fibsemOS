@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Run fibsemOS from the Docker image, with the state folder, display and GPU
+# set up. For Linux, and for a WSL terminal on Windows 11 (Docker Engine in
+# the distro, or Docker Desktop with WSL integration). From PowerShell or
+# cmd on Windows, use fibsem-os-docker.cmd instead.
+#
+#   fibsem-os-docker                      AutoLamella
+#   fibsem-os-docker --quickstart         AutoLamella, connected at start
+#   fibsem-os-docker fibsem               the fibsemOS UI
+#   fibsem-os-docker verify [--check-network]
+#   fibsem-os-docker poll [--host IP]     read-only AutoScript poll
+#   fibsem-os-docker compat               does the AutoScript client need the shim?
+#   fibsem-os-docker launch --list        every fibsemOS command in the image
+#   fibsem-os-docker shell                a shell inside the image
+#   fibsem-os-docker exec CMD [ARGS...]   any command inside the image
+set -euo pipefail
+
+IMAGE=${FIBSEM_OS_IMAGE:-fibsem-os:latest}
+STATE=${FIBSEM_OS_STATE:-$HOME/.fibsem}
+DOCKER=${DOCKER:-$(command -v docker || command -v podman || true)}
+
+usage() {
+    sed -n '2,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    cat <<'EOF'
+
+Environment:
+  FIBSEM_OS_IMAGE        image to run (default: fibsem-os:latest)
+  FIBSEM_OS_STATE        host folder for fibsemOS config, logs and experiments
+                         (default: ~/.fibsem)
+  FIBSEM_OS_GPU          auto (default), off, nvidia (--gpus all; needs the
+                         NVIDIA Container Toolkit) or wsl (/dev/dxg; Windows)
+  FIBSEM_OS_DOCKER_ARGS  extra options for docker run, e.g. "-v /data:/data"
+EOF
+}
+
+die() { printf 'fibsem-os-docker: %s\n' "$*" >&2; exit 1; }
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+
+[ -n "$DOCKER" ] || die "Docker is not installed."
+"$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1 ||
+    die "No image $IMAGE. Build one with: bash $(dirname "$0")/build.sh --engine docker --help"
+mkdir -p "$STATE/home"
+
+# fibsemOS writes its config, logs and experiments to /fibsem-state; HOME
+# (napari's and Qt's settings) lives there too, so it persists.
+opts=(--rm --init -v "$STATE:/fibsem-state" -e FIBSEM_HOME=/fibsem-state
+      -e HOME=/fibsem-state/home)
+if [ -t 0 ] && [ -t 1 ]; then opts+=(-it); fi
+
+gpu=${FIBSEM_OS_GPU:-auto}
+wsl_gpu() {
+    # OpenGL through Windows' GPU driver: Mesa's d3d12 driver over /dev/dxg.
+    opts+=(--device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro
+           -e LD_LIBRARY_PATH=/usr/lib/wsl/lib)
+}
+
+if "$DOCKER" info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q 'Docker Desktop' &&
+   grep -qi microsoft /proc/version 2>/dev/null; then
+    # Docker Desktop on Windows: the daemon runs in Docker Desktop's own VM,
+    # which sees WSLg (Windows' X/Wayland server) at /run/desktop/mnt/host/wslg.
+    opts+=(-v /run/desktop/mnt/host/wslg/.X11-unix:/tmp/.X11-unix
+           -v /run/desktop/mnt/host/wslg:/mnt/wslg
+           -e DISPLAY=:0 -e WAYLAND_DISPLAY=wayland-0
+           -e XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir -e PULSE_SERVER=/mnt/wslg/PulseServer)
+    [ "$gpu" = wsl ] && wsl_gpu
+elif [ -d /mnt/wslg ]; then
+    # Docker Engine inside a WSL distro: WSLg is mounted in the distro itself.
+    opts+=(--network host --user "$(id -u):$(id -g)"
+           -v /tmp/.X11-unix:/tmp/.X11-unix -v /mnt/wslg:/mnt/wslg
+           -e DISPLAY="${DISPLAY:-:0}" -e WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+           -e XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir -e PULSE_SERVER="${PULSE_SERVER:-}")
+    case $gpu in
+        auto) [ -e /dev/dxg ] && wsl_gpu ;;
+        wsl) wsl_gpu ;;
+    esac
+else
+    # Linux: the host's X server, as the host user (so files in the state
+    # folder are yours), on the host network (the X authority cookie and the
+    # microscope PC both expect the host's name and address).
+    uid=$(id -u) gid=$(id -g)
+    opts+=(--network host --user "$uid:$gid"
+           -v /tmp/.X11-unix:/tmp/.X11-unix -e DISPLAY="${DISPLAY:-}"
+           --tmpfs "/run/user/$uid:mode=0700,uid=$uid,gid=$gid"
+           -e XDG_RUNTIME_DIR="/run/user/$uid")
+    if [ -n "${XAUTHORITY:-}" ] && [ -f "$XAUTHORITY" ]; then
+        opts+=(-v "$XAUTHORITY:/tmp/.fibsem-os-xauthority:ro"
+               -e XAUTHORITY=/tmp/.fibsem-os-xauthority)
+    elif [ -f "$HOME/.Xauthority" ]; then
+        opts+=(-v "$HOME/.Xauthority:/tmp/.fibsem-os-xauthority:ro"
+               -e XAUTHORITY=/tmp/.fibsem-os-xauthority)
+    fi
+    case $gpu in
+        auto)
+            # Intel/AMD through Mesa; the render node's group grants access.
+            # (Never root's group: nodes owned by root are open to all anyway.)
+            if [ -d /dev/dri ]; then
+                opts+=(--device /dev/dri)
+                groups=" "
+                for node in /dev/dri/renderD* /dev/dri/card*; do
+                    [ -e "$node" ] || continue
+                    gid=$(stat -c %g "$node")
+                    case $groups in *" $gid "*) continue ;; esac
+                    groups="$groups$gid "
+                    [ "$gid" != 0 ] && opts+=(--group-add "$gid")
+                done
+            fi ;;
+        nvidia) opts+=(--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all) ;;
+    esac
+fi
+
+# Pass on the usual rendering and Qt overrides if they are set.
+for var in LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER QT_QPA_PLATFORM FIBSEM_OS_QUIET_STATE; do
+    [ -n "${!var:-}" ] && opts+=(-e "$var=${!var}")
+done
+
+if [ -n "${FIBSEM_OS_DOCKER_ARGS:-}" ]; then
+    read -r -a extra <<<"$FIBSEM_OS_DOCKER_ARGS"
+    opts+=("${extra[@]}")
+fi
+
+case "${1:-}" in
+    exec)
+        shift
+        [ $# -ge 1 ] || die "exec needs a command."
+        cmd=$1; shift
+        exec "$DOCKER" run "${opts[@]}" --entrypoint "$cmd" "$IMAGE" "$@" ;;
+    *)
+        exec "$DOCKER" run "${opts[@]}" "$IMAGE" "$@" ;;
+esac

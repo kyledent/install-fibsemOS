@@ -8,9 +8,11 @@
 *.ps1 text eol=crlf
 
 # bash reads CR as part of a command: keep LF even in a Windows checkout.
-*.sh               text eol=lf
-*.def              text eol=lf
-apptainer/fibsem-os text eol=lf
+*.sh                       text eol=lf
+*.def                      text eol=lf
+container/fibsem-os        text eol=lf
+container/fibsem-os-docker text eol=lf
+container/Dockerfile       text eol=lf
 
 # Not needed by someone installing from the downloaded zip.
 .github/       export-ignore

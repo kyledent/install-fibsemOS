@@ -1,4 +1,4 @@
-"""The Python parts of the Apptainer image: build-time spec, run-time state hook."""
+"""The Python parts of the container images: build-time spec, run-time state hook."""
 
 import sys
 from pathlib import Path
@@ -7,8 +7,8 @@ import pytest
 
 import _common as c
 
-APPTAINER_DIR = Path(__file__).resolve().parents[1] / "apptainer"
-sys.path.insert(0, str(APPTAINER_DIR))
+CONTAINER_DIR = Path(__file__).resolve().parents[1] / "container"
+sys.path.insert(0, str(CONTAINER_DIR))
 
 import fibsem_os_state  # noqa: E402
 import image_setup  # noqa: E402

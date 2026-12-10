@@ -1,0 +1,50 @@
+# fibsemOS (with AutoLamella and, optionally, the AutoScript client) as an
+# Apptainer image. Build it with build.sh, not directly: build.sh stages the
+# files this needs into payload/ beside a copy of this file.
+#
+#   bash container/build.sh --wheels /path/to/PythonPackages
+#
+# The work is done by setup.sh and image_setup.py, which the Dockerfile runs
+# too, so the two images are built the same way.
+#
+# The image contains whatever AutoScript wheels it was built with. AutoScript
+# is licensed software: keep such an image on your own systems.
+
+Bootstrap: docker
+From: python:{{ PYTHON_VERSION }}-slim-bookworm
+
+%arguments
+    PYTHON_VERSION=3.11
+
+%files
+    payload /opt/fibsem-os
+
+%environment
+    export PYTHONNOUSERSITE=1
+    # A host PYTHONPATH (e.g. from environment modules) would shadow the image.
+    unset PYTHONPATH PYTHONHOME
+    # Use X11 (XWayland on a Wayland desktop): pip's Qt wheels are tested there.
+    export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}"
+    export FIBSEM_OS_CONTAINER=1
+
+%post
+    sh /opt/fibsem-os/tools/setup.sh
+
+%runscript
+    exec fibsem-os-run "$@"
+
+%labels
+    org.opencontainers.image.title fibsemOS
+    org.opencontainers.image.source https://github.com/kyledent/install-fibsemOS
+
+%help
+    fibsemOS with AutoLamella. Start it through container/fibsem-os, which
+    binds the state folder, X display and GPU:
+
+      container/fibsem-os                  AutoLamella
+      container/fibsem-os --quickstart     AutoLamella, connected at start
+      container/fibsem-os fibsem           the fibsemOS UI
+      container/fibsem-os verify           check the install (--check-network)
+      container/fibsem-os poll --host IP   read-only AutoScript poll
+      container/fibsem-os compat           does the client need the shim?
+      container/fibsem-os shell            a shell inside the image

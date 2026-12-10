@@ -91,7 +91,10 @@ def install_autoscript(opts):
 
 def relocate_state():
     """Point fibsemOS 0.5.x's writable package folders at /fibsem-state."""
+    # Writable by anyone, so a container started without a state folder bound
+    # (and as any user) still runs; what it writes is then lost with it.
     STATE_DIR.mkdir(exist_ok=True)
+    STATE_DIR.chmod(0o1777)
     if util.find_spec("fibsem.paths"):
         c.info("This fibsemOS keeps its state in FIBSEM_HOME; nothing to redirect.")
         return False

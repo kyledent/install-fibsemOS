@@ -1,7 +1,8 @@
 # Reaching the microscope PC's share
 
-`--from-mpc` reads the AutoScript wheels straight from the microscope PC (MPC)
-over the network, using this path:
+`--from-mpc` (Windows) and `container/build.sh --wheels-from-mpc` (Linux)
+read the AutoScript wheels straight from the microscope PC (MPC) over the
+network, using this path:
 
 ```
 \\<mpc-host>\C$\Program Files\Thermo Scientific AutoScript\PythonPackages
@@ -55,6 +56,26 @@ cmdkey /delete:192.168.0.1
 Windows Credential Manager encrypts what `cmdkey` stores (DPAPI) under your
 Windows user, so other users of the PC cannot read it. It persists across
 reboots.
+
+## From Linux: smbclient
+
+On a Linux workstation there is no `cmdkey`; smbclient asks for the password
+each time, or reads it from a credentials file (see
+[containers.md](containers.md#1-get-the-autoscript-client-wheels)). Check
+access with:
+
+```
+bash container/fetch-wheels.sh --host 192.168.0.1 --user Administrator --list
+```
+
+If the account is a local administrator on the MPC but not the built-in
+`Administrator`, Windows may still refuse it over the network with
+`NT_STATUS_ACCESS_DENIED`: User Account Control strips admin rights from
+remote logons by local accounts. Use the built-in `Administrator` or a domain
+account with admin rights on the MPC, or ask whoever manages the MPC for a
+read-only wheel share (below). Changing the `LocalAccountTokenFilterPolicy`
+registry value on the MPC also lifts the restriction, but that is a security
+decision for the MPC's owner, not something to change on your own.
 
 ## No admin account on the MPC?
 

@@ -2,8 +2,9 @@
 
 fibsemOS 0.5.x reads and writes its config, logs and experiments inside its
 own package folder. The image is read-only, so image_setup.py replaced those
-folders with links into /fibsem-state, which apptainer/fibsem-os binds to a
-folder on the host (~/.fibsem by default).
+folders with links into /fibsem-state, which the launchers (container/fibsem-os
+for Apptainer, container/fibsem-os-docker for Docker) bind to a folder on the
+host (~/.fibsem by default).
 
 At each Python start-up this copies the config files fibsemOS ships into
 /fibsem-state/config when they are not there yet (never overwriting yours)
@@ -21,8 +22,9 @@ SEED_DIR = Path("/opt/fibsem-os/state-seed")
 FOLDERS = ("config", "log", "autolamella/log")
 
 _HINT = ("fibsemOS: /fibsem-state is not writable, so fibsemOS cannot save its "
-         "config or logs. Start the image with apptainer/fibsem-os, or add "
-         "--bind ~/.fibsem:/fibsem-state to apptainer run/exec/shell.")
+         "config or logs. Start the image with container/fibsem-os (Apptainer) or "
+         "container/fibsem-os-docker (Docker), or bind a host folder to "
+         "/fibsem-state yourself.")
 
 
 def _seed():

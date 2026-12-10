@@ -18,8 +18,9 @@ so it does not need AutoScript installed locally. These scripts copy the
 client from the MPC into a conda env alongside fibsemOS, and work around the
 problems that tend to come up on locked-down Windows PCs.
 
-For a **Linux workstation** there is also an Apptainer image, which needs no
-conda and no system packages. See [Linux workstation](#linux-workstation-apptainer).
+For a **Linux workstation**, or Windows 11 through WSL2, there are also
+Apptainer and Docker images, which need no conda and no system packages. See
+[Container images](#container-images-apptainer-and-docker).
 
 > Not affiliated with Thermo Fisher Scientific or the fibsemOS project.
 > AutoScript is licensed software; this repository contains none of it.
@@ -90,25 +91,32 @@ python install.py --mpc-host 192.168.0.1 --from-mpc
 Use `--wheels E:\PythonPackages` instead of `--from-mpc` for a local copy of
 the wheel folder.
 
-## Linux workstation (Apptainer)
+## Container images (Apptainer and Docker)
 
-`apptainer/build.sh` builds a single image file containing Python, fibsemOS,
-AutoLamella, the Qt and OpenGL libraries, and your AutoScript client wheels.
-`apptainer/fibsem-os` runs it with your display, GPU and a state folder
-(`~/.fibsem`) connected. The workstation needs only Apptainer 1.2+: no conda,
-no root, no system Qt packages.
+`container/build.sh` builds an image containing Python, fibsemOS, AutoLamella,
+the Qt and OpenGL libraries, and your AutoScript client wheels. It builds an
+Apptainer image by default, or a Docker image with `--engine docker`, from the
+same recipe. A launcher runs the image with your display, GPU and a state
+folder (`~/.fibsem`) connected. On a Linux workstation, Apptainer 1.2+ is all
+it needs: no conda, no root, no system Qt packages.
 
 ```
-bash apptainer/build.sh --wheels ~/PythonPackages --mpc-host 192.168.0.1
-apptainer/fibsem-os verify --check-network
-apptainer/fibsem-os poll
-apptainer/fibsem-os
+bash container/build.sh --wheels-from-mpc 192.168.0.1    # copies the wheels over SMB
+container/fibsem-os verify --check-network
+container/fibsem-os poll
+container/fibsem-os
 ```
 
-[docs/apptainer.md](docs/apptainer.md) covers getting the wheels from the MPC
-on Linux, the build options, where files are saved, display and GPU, and
-troubleshooting. An image built with AutoScript wheels contains licensed
-software: keep it on your own systems.
+The Docker equivalents are `--engine docker` and `container/fibsem-os-docker`,
+or `container\fibsem-os-docker.cmd` with Docker Desktop on Windows.
+`--skip-autoscript` builds a simulator-only image with no Thermo Fisher files,
+and `--quickstart` opens AutoLamella already connected to the simulator.
+
+[docs/containers.md](docs/containers.md) covers which engine to choose (on
+Windows 11 the native install above is simpler), getting the wheels from the
+MPC on Linux, the build options, where files are saved, display and GPU,
+moving a Docker image between PCs, and troubleshooting. An image built with
+AutoScript wheels contains licensed software: keep it on your own systems.
 
 ## The scripts
 
@@ -121,8 +129,10 @@ software: keep it on your own systems.
 | `install_autoscript_wheels.py` | Installs or updates just the AutoScript client, e.g. after an AutoScript upgrade. `--list` looks without installing. |
 | `check_autoscript_compat.py` | Reports whether your AutoScript client needs the collections shim on this Python. |
 | `test_autoscript_poll.py` | Reads ~60 properties over the API without changing anything. `--save-log` keeps a timestamped copy. |
-| `apptainer/build.sh` | Builds the Linux image (see above). |
-| `apptainer/fibsem-os` | Runs the Linux image: AutoLamella, or `verify`, `poll`, `compat`, `shell`. |
+| `container/build.sh` | Builds the Apptainer or Docker image (see above). |
+| `container/fetch-wheels.sh` | Copies the AutoScript wheels from the MPC with smbclient (used by `build.sh --wheels-from-mpc`). |
+| `container/fibsem-os` | Runs the Apptainer image: AutoLamella, or `verify`, `poll`, `compat`, `shell`. |
+| `container/fibsem-os-docker` (`.cmd` on Windows) | Runs the Docker image, with the same commands. |
 
 Everything takes `--help`.
 
@@ -178,14 +188,15 @@ gate, detector SKIPs in the poll test, and offline installs.
 python -m pytest tests
 ```
 
-CI runs the unit tests on Linux and Windows, plus three real installs, all
+CI runs the unit tests on Linux and Windows, plus four real installs, all
 without AutoScript:
 
 - `install.py` on Windows with Miniforge already present.
 - On Windows, the same ZIP GitHub serves, unpacked, with `bootstrap.cmd` run
   from it. This downloads and installs a fresh Miniforge.
-- On Linux, the Apptainer image built with `--skip-autoscript` and checked
-  with `fibsem-os verify`.
+- On Linux, the Apptainer and the Docker image, both built with
+  `--skip-autoscript`, checked with `verify`, and AutoLamella started on a
+  virtual display.
 
 The downloaded ZIP leaves out `tests/` and `.github/` (`export-ignore` in
 `.gitattributes`). It also forces CRLF line endings on `.cmd` and `.ps1`

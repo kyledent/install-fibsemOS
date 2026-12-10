@@ -86,7 +86,8 @@ def check_state_folder():
     writable = state.is_dir() and os.access(state, os.W_OK)
     record(writable, f"state folder {state} writable")
     if not writable:
-        c.info("Start the image with apptainer/fibsem-os, which binds ~/.fibsem there.")
+        c.info("Start the image with container/fibsem-os (Apptainer) or "
+               "container/fibsem-os-docker (Docker), which bind ~/.fibsem there.")
 
 
 def main():
@@ -105,13 +106,18 @@ def main():
                    help="do not require the AutoScript client (simulator-only installs)")
     args = p.parse_args()
 
+    image = {}
+    if IN_IMAGE and IMAGE_INFO.exists():
+        image = json.loads(IMAGE_INFO.read_text(encoding="utf-8"))
+    if image and not image.get("autoscript_client"):
+        args.skip_autoscript = True  # built with --skip-autoscript: nothing to find
+
     target = Target(args)
     c.header("verify")
     if args.this_python:
-        c.info(f"python      : {sys.executable}")
-        if IMAGE_INFO.exists():
-            for key, value in json.loads(IMAGE_INFO.read_text(encoding="utf-8")).items():
-                c.info(f"{key:<12}: {value}")
+        c.info(f"{'interpreter':<17}: {sys.executable}")
+        for key, value in image.items():
+            c.info(f"{key:<17}: {value}")
     else:
         c.info(f"conda/mamba : {target.conda}")
         c.info(f"env         : {args.env}")
