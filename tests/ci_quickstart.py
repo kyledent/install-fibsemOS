@@ -92,6 +92,9 @@ def main():
     p.add_argument("--log", default="ui.log")
     p.add_argument("--screenshot")
     args = p.parse_args()
+    # The app's output is in the console's encoding (cp1252 on Windows), read
+    # back as UTF-8 with replacements: printing it must not fail on those.
+    sys.stdout.reconfigure(errors="replace")
 
     with open(args.log, "w", encoding="utf-8") as log:
         proc = start(log)
