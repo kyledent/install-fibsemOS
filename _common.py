@@ -1,5 +1,6 @@
 """Shared helpers for the install scripts. Not meant to be run directly."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -63,6 +64,19 @@ DEFAULTS = {
     "wheel_paths": [r"E:\PythonPackages", r"D:\PythonPackages"],
     "source_repo": "https://github.com/fibsem-os/fibsem-os.git",
     "source_ref": "main",
+    # Adaptive Milling: the Adaptive Polishing milling strategy for fibsemOS
+    # (Rosalind Franklin Institute; docs/adaptive-milling.md).
+    "adaptive_milling": {
+        "install": True,
+        # A release on PyPI, or "latest".
+        "version": "0.4.2",
+        # PyTorch build: "cpu", a CUDA build such as "cu126" or "cu128"
+        # (https://download.pytorch.org/whl/<backend>), or "pypi".
+        "torch_backend": "cpu",
+        # The recommended SEM segmentation model, CC BY 4.0, from Zenodo.
+        "model_url": "https://zenodo.org/records/21804785/files/AM_SEM_All_V01.pth",
+        "model_md5": "fff6131ba81f7659917010460f4a0e66",
+    },
 }
 
 
@@ -334,6 +348,116 @@ def install_wheels(conda, env, src, include_optional=True, dry_run=False):
     r = conda_run(conda, env, ["python", "-m", "pip", "install", "--no-deps",
                                "--force-reinstall"] + [str(w) for w in wheels], check=False)
     return r.returncode == 0
+
+
+# ---------------------------------------------------------------------------
+# Adaptive Milling
+# ---------------------------------------------------------------------------
+TORCH_INDEX = "https://download.pytorch.org/whl/"
+# Where install.py puts the segmentation model; images keep it in
+# /opt/fibsem-os/models.
+MODEL_DIR = Path.home() / ".fibsem" / "models"
+
+
+def torch_requirements(platform=sys.platform):
+    """PyTorch as adaptive-milling needs it (below 2.9 on Windows)."""
+    if platform == "win32":
+        return ["torch>=2.7.0,<2.9.0", "torchvision>=0.22.0,<0.24.0"]
+    return ["torch>=2.7.0", "torchvision>=0.22.0"]
+
+
+def torch_index(backend, platform=sys.platform):
+    """The pip index URL for a PyTorch backend, or None for PyPI's own builds
+    (always the case on macOS, where PyPI's builds are the only ones)."""
+    backend = (backend or "pypi").lower()
+    if backend == "pypi" or platform == "darwin":
+        return None
+    return TORCH_INDEX + backend
+
+
+def adaptive_milling_spec(version):
+    if not version or version.lower() == "latest":
+        return "adaptive-milling"
+    return f"adaptive-milling=={version}"
+
+
+def model_filename(url):
+    return url.rstrip("/").rsplit("/", 1)[-1]
+
+
+def file_md5(path):
+    digest = hashlib.md5()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def download_model(url, md5, dest_dir):
+    """Download the segmentation model into dest_dir, checking its MD5.
+
+    Returns the file's path, or None (with the reason printed) on failure.
+    A file already there with the right checksum is kept.
+    """
+    import urllib.request
+
+    dest_dir = Path(dest_dir)
+    dest = dest_dir / model_filename(url)
+    if dest.exists() and (not md5 or file_md5(dest) == md5):
+        ok(f"Model already present: {dest}")
+        return dest
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    info(f"Downloading {url}")
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "install-fibsemOS"})
+        with urllib.request.urlopen(request, timeout=60) as r, open(part, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+    except OSError as e:
+        part.unlink(missing_ok=True)
+        warn(f"Model download failed: {e}")
+        return None
+    if md5 and file_md5(part) != md5:
+        part.unlink(missing_ok=True)
+        warn("Model download is corrupt (MD5 mismatch); try again.")
+        return None
+    part.replace(dest)
+    ok(f"Model saved: {dest}")
+    return dest
+
+
+# Run inside the env: the plugin, PyTorch, and whether fibsemOS loads the
+# strategy. Exit status 1 if any of them fails.
+ADAPTIVE_MILLING_SNIPPET = r"""
+import sys
+def show(label, value): print(f"  {label:<18}{value}")
+failed = False
+try:
+    from importlib.metadata import version
+    import adaptive_milling  # noqa: F401
+    show("adaptive-milling", version("adaptive-milling"))
+except Exception as e:
+    show("adaptive-milling", f"IMPORT FAILED: {type(e).__name__}: {e}"); sys.exit(1)
+try:
+    import torch
+    show("torch", f"{torch.__version__}, CUDA {'available' if torch.cuda.is_available() else 'not used'}")
+except Exception as e:
+    show("torch", f"IMPORT FAILED: {type(e).__name__}: {e}"); failed = True
+try:
+    from fibsem.milling import strategy
+    names = [n for n, cls in strategy.get_strategies().items()
+             if cls.__module__.startswith("adaptive_milling")]
+    if names:
+        show("milling strategy", ", ".join(names))
+    else:
+        failed = True
+        show("milling strategy", "NOT loaded by fibsemOS")
+        for rec in getattr(strategy, "get_strategy_plugin_records", lambda: ())():
+            print(f"    {rec}")
+except Exception as e:
+    show("milling strategy", f"CHECK FAILED: {type(e).__name__}: {e}"); failed = True
+sys.exit(1 if failed else 0)
+"""
 
 
 # ---------------------------------------------------------------------------

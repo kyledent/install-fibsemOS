@@ -13,7 +13,11 @@ Run from a Miniforge Prompt; the base environment is fine:
     python install.py --extras ui,ml             # add the ML extra (PyTorch, ~2 GB)
     python install.py --from-source              # editable clone of fibsem-os (main)
 
+    python install.py --no-adaptive-milling      # without the Adaptive Polishing plugin
+    python install.py --torch-backend cu126      # its PyTorch with CUDA 12.6 (default: CPU)
+
 Steps: create the conda env, install the collections shim, install fibsemOS,
+install the Adaptive Milling plugin (PyTorch) and download its model,
 install the AutoScript client wheels, check the imports.
 Every step is safe to re-run.
 """
@@ -59,6 +63,18 @@ def parse_args(cfg):
 
     p.add_argument("--no-optional-wheels", action="store_true",
                    help="install only the 3 wheels fibsemOS needs")
+    am = cfg["adaptive_milling"]
+    p.add_argument("--no-adaptive-milling", dest="adaptive_milling", action="store_false",
+                   default=bool(am["install"]),
+                   help="do not install the Adaptive Milling plugin (Adaptive Polishing) "
+                        "or PyTorch")
+    p.add_argument("--adaptive-milling-version", default=am["version"], metavar="V",
+                   help=f'adaptive-milling release, or "latest" (default: {am["version"]})')
+    p.add_argument("--torch-backend", default=am["torch_backend"], metavar="B",
+                   help=f'PyTorch build for the plugin: cpu, cu126, cu128 or pypi '
+                        f'(default: {am["torch_backend"]})')
+    p.add_argument("--skip-model", action="store_true",
+                   help="do not download the plugin's segmentation model")
     p.add_argument("--skip-shim", action="store_true",
                    help="do not install the collections shim (sitecustomize.py)")
     p.add_argument("--yes", "-y", action="store_true",
@@ -119,6 +135,36 @@ def install_fibsem(conda, args, cfg):
     c.ok("fibsemOS installed.")
 
 
+def install_adaptive_milling(conda, args, cfg):
+    """PyTorch from its own index, then the plugin, then the model.
+    Returns False if the plugin failed to install."""
+    c.header("Adaptive Milling (Adaptive Polishing)")
+    am = cfg["adaptive_milling"]
+    pip = ["python", "-m", "pip", "install"]
+    if args.constraints:
+        pip += ["-c", str(Path(args.constraints).resolve())]
+    index = c.torch_index(args.torch_backend)
+    torch = pip + c.torch_requirements() + (["--index-url", index] if index else [])
+    c.info(f"PyTorch from {index or 'PyPI'}")
+    if c.conda_run(conda, args.env, torch, check=False).returncode:
+        c.err("PyTorch install failed.")
+        return False
+    spec = c.adaptive_milling_spec(args.adaptive_milling_version)
+    if c.conda_run(conda, args.env, pip + [spec], check=False).returncode:
+        c.err(f"{spec} install failed.")
+        return False
+    c.ok(f"{spec} installed.")
+    if args.skip_model:
+        c.warn("Model not downloaded (--skip-model).")
+        return True
+    model = c.download_model(am["model_url"], am["model_md5"], c.MODEL_DIR)
+    if model:
+        c.info(f"In AutoLamella, set the AdaptivePolishing model_path to: {model}")
+    else:
+        c.info(f"Download it yourself from {am['model_url']} into {c.MODEL_DIR}.")
+    return True
+
+
 def pick_wheel_source(args, cfg):
     """A wheel folder to install from, or None to skip."""
     if args.skip_autoscript:
@@ -170,6 +216,9 @@ def main():
     c.header("install-fibsemOS")
     c.info(f"conda/mamba : {conda}")
     c.info(f"env         : {args.env}")
+    c.info(f"plugin      : "
+           + (f"{c.adaptive_milling_spec(args.adaptive_milling_version)}, PyTorch "
+              f"{args.torch_backend}" if args.adaptive_milling else "none"))
     c.info(f"fibsemOS    : "
            f"{'source @ ' + args.from_source if args.from_source is not None else args.fibsem_version}"
            f"  [{args.extras}]")
@@ -178,6 +227,9 @@ def main():
     if not args.skip_shim:
         install_shim(conda, args.env)
     install_fibsem(conda, args, cfg)
+    am_ok = None
+    if args.adaptive_milling:
+        am_ok = install_adaptive_milling(conda, args, cfg)
 
     c.header("AutoScript client")
     wheel_src = pick_wheel_source(args, cfg)
@@ -193,6 +245,10 @@ def main():
 
     c.header("Check")
     status = c.conda_run(conda, args.env, ["python", "-c", c.STATUS_SNIPPET], check=False)
+    am_status = None
+    if args.adaptive_milling:
+        am_status = c.conda_run(conda, args.env, ["python", "-c", c.ADAPTIVE_MILLING_SNIPPET],
+                                check=False)
 
     c.header("Next")
     mpc = cfg["mpc"]
@@ -203,7 +259,8 @@ def main():
     print("    python launch.py")
     print(f"\n  In fibsemOS connect to {mpc['host']}, port {mpc['port']}, manufacturer Thermo.")
 
-    if status.returncode != 0 or autoscript_ok is False:
+    if (status.returncode != 0 or autoscript_ok is False or am_ok is False
+            or (am_status is not None and am_status.returncode != 0)):
         c.err("Finished with errors (see above).")
         sys.exit(1)
     c.ok("Done.")

@@ -9,6 +9,7 @@ FIB/SEM** through **AutoScript**. The microscope PC itself is left untouched.
  ┌─────────────────────────────┐            ┌──────────────────────────┐
  │ conda env "fibsem-os"       │            │ xT                       │
  │   fibsemOS + AutoLamella    │  TCP 7520  │ AutoScript server        │
+ │   Adaptive Milling plugin   │            │                          │
  │   AutoScript client wheels ─┼───────────►│                          │
  └─────────────────────────────┘            └──────────────────────────┘
 ```
@@ -17,6 +18,10 @@ AutoScript's client is pure Python and talks to the server over the network,
 so it does not need AutoScript installed locally. These scripts copy the
 client from the MPC into a conda env alongside fibsemOS, and work around the
 problems that tend to come up on locked-down Windows PCs.
+
+The **Adaptive Milling** plugin (machine-learning Adaptive Polishing, from
+the Rosalind Franklin Institute) is installed by default, with its
+segmentation model. See [Adaptive Milling](docs/adaptive-milling.md).
 
 For a **Linux workstation**, or Windows 11 through WSL2, there are also
 Apptainer and Docker images, which need no conda and no system packages. See
@@ -147,7 +152,9 @@ default **0.5.3**, the latest stable release when this was written).
 | `python install.py --fibsem-version latest` | the newest non-pre-release |
 | `python install.py --from-source` | an editable clone of fibsem-os `main` |
 | `python install.py --from-source v0.6.0rc1` | the clone at a tag or branch |
-| `python install.py --extras ui,ml` | plus the ML models (PyTorch, ~2 GB) |
+| `python install.py --extras ui,ml` | plus fibsemOS's own ML models (~2 GB) |
+| `python install.py --no-adaptive-milling` | without the Adaptive Milling plugin and PyTorch |
+| `python install.py --torch-backend cu126` | the plugin's PyTorch with CUDA 12.6 (default: CPU) |
 
 To reproduce an install you know works, save its versions once:
 

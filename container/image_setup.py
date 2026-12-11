@@ -26,6 +26,7 @@ sys.path.insert(0, str(HERE / "tools"))
 import _common as c  # noqa: E402
 
 STATE_DIR = Path("/fibsem-state")
+MODEL_DIR = HERE / "models"
 SEED_DIR = HERE / "state-seed"
 # fibsemOS 0.5.x folders it writes into, relative to the fibsem package, and
 # where each lives under the state folder. 0.6+ writes to FIBSEM_HOME instead.
@@ -66,6 +67,42 @@ def install_fibsem(opts, cfg):
         pip("-c", str(constraints), spec)
     else:
         pip(spec)
+
+
+def adaptive_milling_options(opts, cfg):
+    """(install it, version, torch backend, download the model)."""
+    am = cfg["adaptive_milling"]
+    install = opts.get("adaptive_milling")
+    install = am["install"] if install is None else install
+    return (bool(install), opts.get("adaptive_milling_version") or am["version"],
+            opts.get("torch_backend") or am["torch_backend"],
+            not opts.get("skip_model"))
+
+
+def install_adaptive_milling(opts, cfg):
+    """PyTorch, the Adaptive Milling plugin and its segmentation model.
+    Returns the model's path, or None."""
+    install, version, backend, model = adaptive_milling_options(opts, cfg)
+    if not install:
+        c.warn("Building without Adaptive Milling (--no-adaptive-milling).")
+        return None
+    spec = c.adaptive_milling_spec(version)
+    c.header(f"pip install {spec} (PyTorch: {backend})")
+    constraints = HERE / "constraints.txt"
+    pin = ["-c", str(constraints)] if constraints.exists() and constraints.stat().st_size else []
+    index = c.torch_index(backend)
+    pip(*pin, *c.torch_requirements(), *(["--index-url", index] if index else []))
+    pip(*pin, spec)
+    if not model:
+        c.warn("Model not included (--skip-model).")
+        return None
+    am = cfg["adaptive_milling"]
+    path = c.download_model(am["model_url"], am["model_md5"], MODEL_DIR)
+    if path is None:
+        sys.exit("Could not download the Adaptive Milling model; see above, "
+                 "or build with --skip-model.")
+    path.chmod(0o644)
+    return path
 
 
 def install_shim():
@@ -138,6 +175,7 @@ def main():
     cfg = c.load_config(config_file)
 
     install_fibsem(opts, cfg)
+    model = install_adaptive_milling(opts, cfg)
     install_shim()
     install_autoscript(opts)
     shutil.rmtree(HERE / "wheels", ignore_errors=True)
@@ -146,6 +184,10 @@ def main():
     status = subprocess.run([sys.executable, "-c", c.STATUS_SNIPPET])
     if status.returncode:
         sys.exit("fibsemOS does not import; see above.")
+    if adaptive_milling_options(opts, cfg)[0]:
+        c.header("Adaptive Milling status")
+        if subprocess.run([sys.executable, "-c", c.ADAPTIVE_MILLING_SNIPPET]).returncode:
+            sys.exit("Adaptive Milling does not load; see above.")
     if not opts.get("skip_autoscript"):
         client = subprocess.run([sys.executable, "-c",
                                  "import autoscript_sdb_microscope_client"])
@@ -161,6 +203,9 @@ def main():
         "fibsem": installed_version("fibsem"),
         "fibsem_spec": fibsem_spec(opts, cfg),
         "autoscript_client": installed_version("autoscript_sdb_microscope_client"),
+        "adaptive_milling": installed_version("adaptive-milling"),
+        "torch": installed_version("torch"),
+        "am_model": str(model) if model else None,
         "mpc_host": cfg["mpc"]["host"],
         "state_redirected": relocated,
     }

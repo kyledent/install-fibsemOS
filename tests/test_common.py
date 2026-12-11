@@ -208,3 +208,47 @@ def test_conda_exe_env_var_is_last_resort(monkeypatch, tmp_path):
     assert c.conda_cmd() == str(exe)
     monkeypatch.delenv("CONDA_EXE")
     assert c.conda_cmd() is None
+
+
+# ---- Adaptive Milling --------------------------------------------------------------
+def test_torch_requirements_cap_windows_only():
+    assert c.torch_requirements("win32") == ["torch>=2.7.0,<2.9.0",
+                                             "torchvision>=0.22.0,<0.24.0"]
+    assert c.torch_requirements("linux") == ["torch>=2.7.0", "torchvision>=0.22.0"]
+
+
+def test_torch_index():
+    assert c.torch_index("cpu", "linux") == "https://download.pytorch.org/whl/cpu"
+    assert c.torch_index("CU126", "win32") == "https://download.pytorch.org/whl/cu126"
+    assert c.torch_index("pypi", "linux") is None
+    assert c.torch_index("cpu", "darwin") is None  # macOS: PyPI's builds only
+
+
+def test_adaptive_milling_spec():
+    assert c.adaptive_milling_spec("0.4.2") == "adaptive-milling==0.4.2"
+    assert c.adaptive_milling_spec("latest") == "adaptive-milling"
+
+
+def test_download_model_checks_md5_and_keeps_good_copy(tmp_path):
+    src = tmp_path / "src" / "model.pth"
+    src.parent.mkdir()
+    src.write_bytes(b"weights")
+    url = src.as_uri()
+    md5 = c.file_md5(src)
+    dest = c.download_model(url, md5, tmp_path / "models")
+    assert dest == tmp_path / "models" / "model.pth"
+    assert dest.read_bytes() == b"weights"
+    src.write_bytes(b"changed")                     # a good copy is not fetched again
+    assert c.download_model(url, md5, tmp_path / "models").read_bytes() == b"weights"
+
+
+def test_download_model_rejects_corrupt_file(tmp_path):
+    src = tmp_path / "model.pth"
+    src.write_bytes(b"weights")
+    assert c.download_model(src.as_uri(), "0" * 32, tmp_path / "models") is None
+    assert not list((tmp_path / "models").iterdir())  # no partial file left
+
+
+def test_download_model_failure_returns_none(tmp_path):
+    missing = (tmp_path / "nope.pth").as_uri()
+    assert c.download_model(missing, None, tmp_path / "models") is None
