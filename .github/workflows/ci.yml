@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install pytest
-      - run: python -m py_compile _common.py install.py verify.py launch.py install_autoscript_wheels.py check_autoscript_compat.py test_autoscript_poll.py shim/sitecustomize.py container/image_setup.py container/fibsem_os_state.py
+      - run: python -m py_compile _common.py install.py verify.py launch.py install_autoscript_wheels.py check_autoscript_compat.py test_autoscript_poll.py shim/sitecustomize.py container/image_setup.py container/fibsem_os_state.py training/make_training_csv.py training/benchmark_refine.py
       - run: python -m pytest tests -v
       - name: PowerShell scripts parse
         if: runner.os == 'Windows'

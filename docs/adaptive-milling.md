@@ -65,9 +65,8 @@ In short:
   this path, so set it once per protocol.
 - The user guide recommends a 40 µm SEM field of view for the stage's imaging.
 
-To train or fine-tune a model on your own images, use the separate
-[AM-model-training](https://github.com/rosalindfranklininstitute/AM-model-training)
-package.
+To fine-tune the model on your own microscope's images, see
+[Training Adaptive Milling models](model-training.md).
 
 ## Licences
 

@@ -21,7 +21,9 @@ problems that tend to come up on locked-down Windows PCs.
 
 The **Adaptive Milling** plugin (machine-learning Adaptive Polishing, from
 the Rosalind Franklin Institute) is installed by default, with its
-segmentation model. See [Adaptive Milling](docs/adaptive-milling.md).
+segmentation model. See [Adaptive Milling](docs/adaptive-milling.md), and
+[Training Adaptive Milling models](docs/model-training.md) to fine-tune the
+model for your microscope.
 
 For a **Linux workstation**, or Windows 11 through WSL2, there are also
 Apptainer and Docker images, which need no conda and no system packages. See
