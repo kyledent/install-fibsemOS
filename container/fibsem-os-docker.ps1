@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
   Run fibsemOS from the Docker image on Windows 11 with Docker Desktop.
+  EXPERIMENTAL: not yet tested on Windows (docs/containers.md).
 
 .DESCRIPTION
   Start it through fibsem-os-docker.cmd (double-click, or from a prompt).

@@ -32,36 +32,18 @@ jobs:
             if ($errors) { $errors | Format-List; throw "$f does not parse" }
           }
 
-  install-smoke:
-    # A real install.py run on Windows with Miniforge (mamba 2.x): exercises the
-    # .exe lookup, the run-flag probe, env detection and the PyPI install.
+  native-simulator:
+    # The native install on every OS, as in docs/training.md: install.py with
+    # Miniforge (mamba 2.x), verify, launch.py from base (its re-run in the
+    # env), then AutoLamella on the runner's desktop (Xvfb on Linux), connected
+    # to the simulator. On Windows this also exercises the .exe lookup and env
+    # detection. 0.5.3 draws its canvas with napari; 0.6 has no napari.
     # No AutoScript: the client is licensed and never in this repository.
-    name: install smoke test (windows)
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash -el {0}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
-        with:
-          miniforge-version: latest
-          auto-activate-base: true
-          activate-environment: ""
-      - run: python install.py --skip-autoscript --yes --env ci-fibsem
-      - run: python verify.py --skip-autoscript --env ci-fibsem
-      # From base, which has no fibsemOS: exercises launch.py's re-run in the env.
-      - run: python launch.py --list --env ci-fibsem
-
-  macos-simulator:
-    # docs/macos.md: install.py on a Mac with Miniforge, then AutoLamella on
-    # the runner's own desktop (Cocoa, Apple's OpenGL), connected to the
-    # simulator. 0.5.3 draws its canvas with napari; 0.6 has no napari.
-    name: macOS simulator (${{ matrix.os }}, fibsemOS ${{ matrix.fibsem }})
+    name: native simulator (${{ matrix.os }}, fibsemOS ${{ matrix.fibsem }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
         fibsem: ["0.5.3", "0.6.0"]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -69,6 +51,13 @@ jobs:
         shell: bash -el {0}
     steps:
       - uses: actions/checkout@v4
+      - name: Qt's X11 libraries and a virtual display (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 \
+            libxcb-xfixes0 libxcb-shape0 libxcb-cursor0 libegl1 libgl1 libdbus-1-3
       - uses: conda-incubator/setup-miniconda@v3
         with:
           miniforge-version: latest
@@ -76,30 +65,17 @@ jobs:
           activate-environment: ""
       - run: python install.py --skip-autoscript --yes --env ci-fibsem --fibsem-version ${{ matrix.fibsem }}
       - run: python verify.py --skip-autoscript --env ci-fibsem
+      # From base, which has no fibsemOS: exercises launch.py's re-run in the env.
       - run: python launch.py --list --env ci-fibsem
       - name: AutoLamella starts, connected to the simulator
         run: |
-          set +e
           conda activate ci-fibsem
-          # macOS has no GNU timeout: run for 90 s, exit 124 if still running.
-          (sleep 60; screencapture -x "$RUNNER_TEMP/autolamella.png") &
-          python - <<'EOF' > ui.log 2>&1
-          import os, signal, subprocess, sys
-          p = subprocess.Popen([sys.executable, "launch.py", "--quickstart"],
-                               start_new_session=True)
-          try:
-              sys.exit(p.wait(timeout=90))
-          except subprocess.TimeoutExpired:
-              os.killpg(p.pid, signal.SIGKILL); sys.exit(124)
-          EOF
-          code=$?
-          cat ui.log
-          [ "$code" -eq 124 ] && ! grep -q Traceback ui.log &&
-            grep -rq "connected to DemoMicroscope" ui.log ~/.fibsem
+          run=(); [ "$RUNNER_OS" = Linux ] && run=(xvfb-run -a -s "-screen 0 1920x1080x24")
+          "${run[@]}" python tests/ci_quickstart.py --screenshot "$RUNNER_TEMP/autolamella.png"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-${{ matrix.os }}-${{ matrix.fibsem }}
+          name: native-${{ matrix.os }}-${{ matrix.fibsem }}
           path: |
             ui.log
             ${{ runner.temp }}/autolamella.png

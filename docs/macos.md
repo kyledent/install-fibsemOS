@@ -9,6 +9,9 @@ Driving a real instrument from a Mac is not covered here. This repository's
 AutoScript steps (copying the client from the microscope PC's share, the
 collections shim) are written and tested for a Windows support PC only.
 
+This page has the Mac-specific details. For what to do once it is running,
+see [training.md](training.md).
+
 Both Apple Silicon and Intel Macs work. Every dependency has a native wheel
 for both, so nothing is compiled and nothing runs under Rosetta.
 

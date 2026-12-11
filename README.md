@@ -22,8 +22,10 @@ For a **Linux workstation**, or Windows 11 through WSL2, there are also
 Apptainer and Docker images, which need no conda and no system packages. See
 [Container images](#container-images-apptainer-and-docker).
 
-On a **Mac**, `install.py --skip-autoscript` installs fibsemOS natively for
-its built-in simulator, with no microscope: see [docs/macos.md](docs/macos.md).
+**For training**, on any Windows, macOS or Linux computer with no
+microscope: `install.py --skip-autoscript` installs fibsemOS for its built-in
+simulator, and `launch.py --quickstart` opens AutoLamella connected to it. See
+[docs/training.md](docs/training.md).
 
 > Not affiliated with Thermo Fisher Scientific or the fibsemOS project.
 > AutoScript is licensed software; this repository contains none of it.
@@ -111,7 +113,8 @@ container/fibsem-os
 ```
 
 The Docker equivalents are `--engine docker` and `container/fibsem-os-docker`,
-or `container\fibsem-os-docker.cmd` with Docker Desktop on Windows.
+or `container\fibsem-os-docker.cmd` with Docker Desktop on Windows
+(experimental: not yet tested on Windows).
 `--skip-autoscript` builds a simulator-only image with no Thermo Fisher files,
 and `--quickstart` opens AutoLamella already connected to the simulator.
 
@@ -194,9 +197,10 @@ python -m pytest tests
 CI runs the unit tests on Linux, Windows and macOS, plus real installs, all
 without AutoScript:
 
-- `install.py` on Windows with Miniforge already present.
-- `install.py` on macOS (Apple Silicon and Intel), then AutoLamella started
-  on the runner's desktop, connected to the simulator.
+- `install.py` with Miniforge already present, on Linux, Windows and macOS
+  (Apple Silicon and Intel), for fibsemOS 0.5.3 and 0.6.0. Each is then
+  checked with `verify.py`, and AutoLamella is started on the runner's desktop
+  connected to the simulator (`tests/ci_quickstart.py`).
 - On Windows, the same ZIP GitHub serves, unpacked, with `bootstrap.cmd` run
   from it. This downloads and installs a fresh Miniforge.
 - On Linux, the Apptainer and the Docker image, both built with

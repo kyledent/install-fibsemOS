@@ -33,7 +33,8 @@ One recipe builds both kinds of image. `container/setup.sh` and
 | Linux workstation, e.g. RHEL 8 | **Apptainer** (`container/fibsem-os`) | Rocky Linux 8.10 (EPEL Apptainer 1.6), Ubuntu 22.04, and in CI |
 | Linux with Docker | Docker (`container/fibsem-os-docker`) | Ubuntu 22.04 |
 | Windows 11 | The [native install](../README.md) is simplest. For a container, Apptainer inside WSL2 | Apptainer in WSL2 Ubuntu 24.04: AutoLamella opened through WSLg |
-| Windows 11 with Docker | Docker Engine in WSL2 (`container/fibsem-os-docker`), or Docker Desktop (`container\fibsem-os-docker.cmd`) | Not yet |
+| Windows 11 with Docker | **Experimental.** Docker Engine in WSL2 (`container/fibsem-os-docker`), or Docker Desktop (`container\fibsem-os-docker.cmd`) | Not yet: the launchers are written but have not been run on Windows. Prefer the native install or Apptainer in WSL2. |
+| macOS | No container: the [native install](macos.md) | `container/fibsem-os-docker` stops on macOS |
 
 On Windows 11, any container route needs WSL2. Turning WSL2 on needs
 administrator rights once, and managed PCs sometimes block it. Docker Desktop
@@ -178,7 +179,7 @@ the GPU:
 |---|---|
 | Apptainer (Linux, WSL) | `container/fibsem-os` |
 | Docker on Linux, or in a WSL terminal | `container/fibsem-os-docker` |
-| Docker Desktop, from PowerShell, cmd or a double-click | `container\fibsem-os-docker.cmd` |
+| Docker Desktop, from PowerShell, cmd or a double-click (experimental, untested) | `container\fibsem-os-docker.cmd` |
 
 All three take the same commands. With the Apptainer one:
 
@@ -247,8 +248,9 @@ Windows 11.
 - **Docker in WSL2.** The launcher mounts WSLg into the container. With Docker
   Engine in the distro, it also passes the GPU through `/dev/dxg`, where Mesa's
   d3d12 driver uses the Windows GPU driver.
-- **Docker Desktop.** The launchers use Docker Desktop's own view of WSLg.
-  Rendering is in software unless you set `FIBSEM_OS_GPU=wsl`.
+- **Docker Desktop** (experimental, untested). The launchers use Docker
+  Desktop's own view of WSLg. Rendering is in software unless you set
+  `FIBSEM_OS_GPU=wsl`.
 
 Wherever rendering fails, `LIBGL_ALWAYS_SOFTWARE=1` forces software OpenGL
 (llvmpipe), which is enough for AutoLamella.
