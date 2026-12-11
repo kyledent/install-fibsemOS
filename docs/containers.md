@@ -118,10 +118,11 @@ From the repository folder, in a Linux or WSL terminal:
 | `bash container/build.sh --engine docker --wheels ~/PythonPackages --mpc-host 192.168.0.1` | the Docker image `fibsem-os:latest` |
 | `bash container/build.sh --skip-autoscript` | a simulator-only image |
 
-A build takes 5 to 10 minutes. The `.sif` file is about 550 MB; the Docker
-image is about 1.6 GB unpacked. `--mpc-host` sets the address the tools
-default to (with `--wheels-from-mpc`, that MPC); you can always pass `--host`
-instead.
+A build takes 5 to 10 minutes. The `.sif` file is about 900 MB (550 MB with
+`--no-adaptive-milling`); the Docker image is about 2.6 GB unpacked (1.6 GB
+without the plugin, whose PyTorch and model add about 1 GB). `--mpc-host`
+sets the address the tools default to (with `--wheels-from-mpc`, that MPC);
+you can always pass `--host` instead.
 
 | Option | Does |
 |---|---|
@@ -133,7 +134,10 @@ instead.
 | `--engine docker` | build a Docker image instead of an Apptainer one |
 | `--fibsem-version V` | a PyPI release, or `latest` (default **0.5.3**) |
 | `--from-source [REF]` | fibsem-os from GitHub at a tag, branch or commit |
-| `--extras ui,ml` | add the ML models (PyTorch, ~2 GB more) |
+| `--extras ui,ml` | add fibsemOS's own ML models (~2 GB more) |
+| `--no-adaptive-milling` | leave out the [Adaptive Milling](adaptive-milling.md) plugin, its PyTorch and model |
+| `--torch-backend B` | the plugin's PyTorch: `cpu` (default), `cu126`, `cu128` |
+| `--skip-model` | leave out the plugin's segmentation model (171 MB) |
 | `--constraints FILE` | pin every package, e.g. to a `pip freeze` that worked |
 | `--python 3.12` | another Python (default 3.11) |
 | `-o FILE` | Apptainer: the `.sif` to write. Docker: also save the image to this `.tar` |

@@ -90,6 +90,23 @@ def check_state_folder():
                "container/fibsem-os-docker (Docker), which bind ~/.fibsem there.")
 
 
+def check_adaptive_milling(target, cfg, image):
+    """The Adaptive Polishing plugin: does it load, and is its model there?"""
+    if not target.can_import("adaptive_milling"):
+        record(False, "Adaptive Milling not installed (install.py adds it unless "
+                      "--no-adaptive-milling)", optional=True)
+        return
+    r = target.python(["-c", c.ADAPTIVE_MILLING_SNIPPET], capture=True)
+    print((r.stdout or "").rstrip() or (r.stderr or "").rstrip())
+    record(r.returncode == 0, "Adaptive Milling loads, with its milling strategy")
+    am = cfg["adaptive_milling"]
+    model = Path(image["am_model"]) if image.get("am_model") else \
+        c.MODEL_DIR / c.model_filename(am["model_url"])
+    record(model.is_file(), f"segmentation model {model}", optional=True)
+    if not model.is_file():
+        c.info(f"Download it from {am['model_url']}, or re-run install.py.")
+
+
 def main():
     cfg = c.load_config()
     default_env = c.active_env() or cfg["env_name"]
@@ -152,6 +169,9 @@ def main():
 
     c.header("fibsemOS status")
     target.python(["-c", c.STATUS_SNIPPET])
+
+    c.header("Adaptive Milling")
+    check_adaptive_milling(target, cfg, image)
 
     if args.check_network:
         c.header("Network")

@@ -84,3 +84,14 @@ def test_startup_without_state_folder_only_warns(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("FIBSEM_OS_QUIET_STATE", raising=False)
     fibsem_os_state.at_startup()
     assert "/fibsem-state" in capsys.readouterr().err
+
+
+# ---- image_setup.adaptive_milling_options ----------------------------------------
+def test_adaptive_milling_on_by_default(cfg):
+    assert image_setup.adaptive_milling_options({}, cfg) == (True, "0.4.2", "cpu", True)
+
+
+def test_adaptive_milling_build_options(cfg):
+    opts = {"adaptive_milling": False, "adaptive_milling_version": "latest",
+            "torch_backend": "cu126", "skip_model": True}
+    assert image_setup.adaptive_milling_options(opts, cfg) == (False, "latest", "cu126", False)

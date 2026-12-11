@@ -39,6 +39,13 @@ fibsemOS:
   --constraints FILE      pip constraints file, e.g. a pip freeze of a working install
   --python X.Y            Python version (default: config.json, else 3.11)
 
+Adaptive Milling (Adaptive Polishing plugin, included by default):
+  --no-adaptive-milling   leave out the plugin and PyTorch (~1 GB smaller)
+  --adaptive-milling-version V
+                          adaptive-milling release, or "latest" (default: config.json, else 0.4.2)
+  --torch-backend B       PyTorch build: cpu (default), cu126, cu128 or pypi
+  --skip-model            leave out the segmentation model (171 MB)
+
 Image:
   --engine ENGINE         apptainer (default) or docker
   --mpc-host HOST         microscope PC address the tools default to
@@ -81,6 +88,7 @@ FROM_MPC=false FROM_MPC_HOST="" MPC_USER_ARG="" SMB_AUTH=""
 VERSION="" EXTRAS="" FROM_SOURCE="" FROM_SOURCE_SET=false CONSTRAINTS=""
 PYVER="" MPC_HOST="" ENGINE=apptainer OUTPUT="" TAG="fibsem-os:latest" FORCE=false
 WORK_DIR=${FIBSEM_OS_WORK_DIR:-}
+AM_INSTALL="" AM_VERSION="" TORCH_BACKEND="" SKIP_MODEL=false
 
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value (see --help)."; }
 
@@ -107,6 +115,10 @@ while [ $# -gt 0 ]; do
         -t|--tag)             need "$@"; TAG=$2; shift 2 ;;
         --force)              FORCE=true; shift ;;
         --work-dir)           need "$@"; WORK_DIR=$2; shift 2 ;;
+        --no-adaptive-milling) AM_INSTALL=false; shift ;;
+        --adaptive-milling-version) need "$@"; AM_VERSION=$2; shift 2 ;;
+        --torch-backend)      need "$@"; TORCH_BACKEND=$2; shift 2 ;;
+        --skip-model)         SKIP_MODEL=true; shift ;;
         -h|--help)            usage; exit 0 ;;
         *)                    die "Unknown option: $1 (see --help)." ;;
     esac
@@ -224,7 +236,11 @@ cat > "$PAYLOAD/build.json" <<EOF
   "from_source": $FROM_SOURCE_JSON,
   "skip_autoscript": $SKIP_AUTOSCRIPT,
   "optional_wheels": $OPTIONAL,
-  "mpc_host": $(json_str "$MPC_HOST")
+  "mpc_host": $(json_str "$MPC_HOST"),
+  "adaptive_milling": ${AM_INSTALL:-null},
+  "adaptive_milling_version": $(json_str "$AM_VERSION"),
+  "torch_backend": $(json_str "$TORCH_BACKEND"),
+  "skip_model": $SKIP_MODEL
 }
 EOF
 

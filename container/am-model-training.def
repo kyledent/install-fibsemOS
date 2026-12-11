@@ -1,0 +1,97 @@
+# Apptainer image for training Adaptive Milling segmentation models
+# (AM-model-training, Rosalind Franklin Institute) on an NVIDIA GPU.
+#
+# Self-contained: Python, PyTorch with CUDA, AM-model-training, and
+# make_training_csv.py. Needs no network at run time when the training data,
+# the starting model and an output folder are bound in. Build it from the
+# repository folder (docs/model-training.md):
+#
+#   apptainer build am-model-training.sif container/am-model-training.def
+#   apptainer build --build-arg TORCH_BACKEND=cpu am-model-training-cpu.sif container/am-model-training.def
+#
+# A CUDA build is several GB; put APPTAINER_TMPDIR on a disk with room.
+
+Bootstrap: docker
+From: python:{{ PYTHON_VERSION }}-slim-bookworm
+
+%arguments
+    PYTHON_VERSION=3.11
+    # PyTorch wheel index: cu126 runs on drivers for CUDA 12.6 or newer; cpu for tests.
+    TORCH_BACKEND=cu126
+    # AM-model-training 0.1.0 plus the fix for its commands (am-refine, am-train
+    # and am-infer stop with an AttributeError in the PyPI release). Back to
+    # PyPI once a fixed release is out.
+    AM_TRAINING_REPO=https://github.com/kyledent/AM-model-training
+    AM_TRAINING_REF=71571145acce40015acbd4ceee78cb72d49edbf0
+    AM_TRAINING_VERSION=0.1.0.post1
+
+%files
+    training/make_training_csv.py /opt/am-training/make_training_csv.py
+
+%post
+    set -eu
+    export PIP_NO_CACHE_DIR=1 PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1
+    python -m pip install --upgrade pip
+    python -m pip install torch torchvision \
+        --index-url "https://download.pytorch.org/whl/{{ TORCH_BACKEND }}"
+    # A GitHub archive has no git history for setuptools-scm to read the version from.
+    SETUPTOOLS_SCM_PRETEND_VERSION="{{ AM_TRAINING_VERSION }}" python -m pip install \
+        "am-model-training @ {{ AM_TRAINING_REPO }}/archive/{{ AM_TRAINING_REF }}.tar.gz"
+
+    chmod 755 /opt/am-training/make_training_csv.py
+    printf '#!/bin/sh\nexec python /opt/am-training/make_training_csv.py "$@"\n' > /usr/local/bin/make-training-csv
+    chmod 755 /usr/local/bin/make-training-csv
+
+    # Fail the build here, not in a job, if the stack does not import or the
+    # commands still cannot parse their own arguments.
+    am-refine --help >/dev/null
+    python - <<'EOF'
+import json, platform
+from datetime import datetime, timezone
+from importlib.metadata import version
+import monai, torch
+from am_model_training.cli import refine
+from am_model_training.main import train  # noqa: F401
+ns = refine.create_parser().parse_args(["-p", "a.csv", "-o", "out", "-w", "m.pth"])
+assert hasattr(ns, "output_path") and hasattr(ns, "save_all_models"), "unfixed am-refine"
+info = {
+    "built": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    "python": platform.python_version(),
+    "torch": torch.__version__,
+    "torch_cuda": torch.version.cuda,
+    "torch_arch_list": torch.cuda.get_arch_list() if torch.version.cuda else [],
+    "am_model_training": version("am-model-training"),
+    "am_model_training_source": "{{ AM_TRAINING_REPO }}@{{ AM_TRAINING_REF }}",
+    "monai": monai.__version__,
+}
+with open("/opt/am-training/image.json", "w") as f:
+    json.dump(info, f, indent=2)
+print(json.dumps(info, indent=2))
+EOF
+
+%environment
+    export PYTHONNOUSERSITE=1
+    unset PYTHONPATH PYTHONHOME
+
+%runscript
+    if [ $# -eq 0 ]; then
+        cat /opt/am-training/image.json
+        echo
+        echo "Commands: am-refine, am-train, am-infer, make-training-csv, python"
+        exit 0
+    fi
+    exec "$@"
+
+%labels
+    org.opencontainers.image.title am-model-training
+    org.opencontainers.image.source https://github.com/kyledent/install-fibsemOS
+    org.opencontainers.image.licenses Apache-2.0
+
+%help
+    Adaptive Milling model training (AM-model-training) with PyTorch.
+
+      apptainer run --nv am-model-training.sif am-refine \
+          -p train.csv -v val.csv -w AM_SEM_All_V01.pth -o runs/refine-01
+
+    Set OMP_NUM_THREADS on a shared machine. See docs/model-training.md in
+    install-fibsemOS.
