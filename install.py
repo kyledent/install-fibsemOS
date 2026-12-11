@@ -2,8 +2,11 @@
 """
 Install fibsemOS on a Windows 10/11 support PC that drives a Thermo Fisher
 FIB/SEM through AutoScript (4.9 or later) on the microscope PC (MPC).
+With --skip-autoscript it also runs on macOS and Linux, for the built-in
+simulator (docs/macos.md).
 
-Run from a Miniforge Prompt; the base environment is fine:
+Run from a Miniforge Prompt (a terminal with Miniforge on macOS or Linux);
+the base environment is fine:
 
     python install.py --from-mpc                 # wheels straight from the MPC's share
     python install.py --wheels E:\\PythonPackages  # wheels from a local copy / USB stick
@@ -28,7 +31,8 @@ import _common as c
 
 def parse_args(cfg):
     p = argparse.ArgumentParser(
-        description="Install fibsemOS + the AutoScript client on a Windows support PC.",
+        description="Install fibsemOS + the AutoScript client on a Windows support PC "
+                    "(or, with --skip-autoscript, the simulator on macOS or Linux).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--mpc-host", metavar="HOST",

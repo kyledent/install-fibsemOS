@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +52,58 @@ jobs:
       - run: python verify.py --skip-autoscript --env ci-fibsem
       # From base, which has no fibsemOS: exercises launch.py's re-run in the env.
       - run: python launch.py --list --env ci-fibsem
+
+  macos-simulator:
+    # docs/macos.md: install.py on a Mac with Miniforge, then AutoLamella on
+    # the runner's own desktop (Cocoa, Apple's OpenGL), connected to the
+    # simulator. 0.5.3 draws its canvas with napari; 0.6 has no napari.
+    name: macOS simulator (${{ matrix.os }}, fibsemOS ${{ matrix.fibsem }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+        fibsem: ["0.5.3", "0.6.0"]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          auto-activate-base: true
+          activate-environment: ""
+      - run: python install.py --skip-autoscript --yes --env ci-fibsem --fibsem-version ${{ matrix.fibsem }}
+      - run: python verify.py --skip-autoscript --env ci-fibsem
+      - run: python launch.py --list --env ci-fibsem
+      - name: AutoLamella starts, connected to the simulator
+        run: |
+          set +e
+          conda activate ci-fibsem
+          # macOS has no GNU timeout: run for 90 s, exit 124 if still running.
+          (sleep 60; screencapture -x "$RUNNER_TEMP/autolamella.png") &
+          python - <<'EOF' > ui.log 2>&1
+          import os, signal, subprocess, sys
+          p = subprocess.Popen([sys.executable, "launch.py", "--quickstart"],
+                               start_new_session=True)
+          try:
+              sys.exit(p.wait(timeout=90))
+          except subprocess.TimeoutExpired:
+              os.killpg(p.pid, signal.SIGKILL); sys.exit(124)
+          EOF
+          code=$?
+          cat ui.log
+          [ "$code" -eq 124 ] && ! grep -q Traceback ui.log &&
+            grep -rq "connected to DemoMicroscope" ui.log ~/.fibsem
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-${{ matrix.os }}-${{ matrix.fibsem }}
+          path: |
+            ui.log
+            ${{ runner.temp }}/autolamella.png
+          if-no-files-found: ignore
 
   bootstrap-from-zip:
     # What a user does: unpack the ZIP GitHub serves and run bootstrap.cmd.

@@ -22,6 +22,9 @@ For a **Linux workstation**, or Windows 11 through WSL2, there are also
 Apptainer and Docker images, which need no conda and no system packages. See
 [Container images](#container-images-apptainer-and-docker).
 
+On a **Mac**, `install.py --skip-autoscript` installs fibsemOS natively for
+its built-in simulator, with no microscope: see [docs/macos.md](docs/macos.md).
+
 > Not affiliated with Thermo Fisher Scientific or the fibsemOS project.
 > AutoScript is licensed software; this repository contains none of it.
 
@@ -188,10 +191,12 @@ gate, detector SKIPs in the poll test, and offline installs.
 python -m pytest tests
 ```
 
-CI runs the unit tests on Linux and Windows, plus four real installs, all
+CI runs the unit tests on Linux, Windows and macOS, plus real installs, all
 without AutoScript:
 
 - `install.py` on Windows with Miniforge already present.
+- `install.py` on macOS (Apple Silicon and Intel), then AutoLamella started
+  on the runner's desktop, connected to the simulator.
 - On Windows, the same ZIP GitHub serves, unpacked, with `bootstrap.cmd` run
   from it. This downloads and installs a fresh Miniforge.
 - On Linux, the Apptainer and the Docker image, both built with

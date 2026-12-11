@@ -37,6 +37,12 @@ die() { printf 'fibsem-os-docker: %s\n' "$*" >&2; exit 1; }
 
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 
+# Docker Desktop on a Mac has no host networking, X socket or /dev/dri, and
+# fibsemOS installs natively there, so point to that instead of failing later.
+if [ "$(uname -s)" = Darwin ]; then
+    die "not supported on macOS; install fibsemOS natively instead (docs/macos.md)."
+fi
+
 [ -n "$DOCKER" ] || die "Docker is not installed."
 "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1 ||
     die "No image $IMAGE. Build one with: bash $(dirname "$0")/build.sh --engine docker --help"
